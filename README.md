@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # QR attendance
 
 ## Setup
@@ -25,3 +26,6 @@ Columns: `usn,name,division_id,password` (ids are listed on the Divisions page).
 - One `user` table holds students, faculty and admins, separated by `role`.
 - No record editing or password reset screens; add and delete only.
 - Absent lists are based on current division membership.
+=======
+# attendance_tracking_system
+>>>>>>> 74108cf3cf3f5b771981a6334a65a4d5e48c5b67

@@ -1,0 +1,95 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Attendance</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<style>
+:root{--ink:#17264d;--gold:#f2b134;--bg:#f3f5fb;--line:#dfe4f0}
+body{background:var(--bg);color:#1d2438;font-family:"Segoe UI",system-ui,sans-serif}
+h1.h4{font-size:1.6rem;font-weight:700;color:var(--ink);margin-bottom:1rem}h2.h5{font-weight:700;color:var(--ink);margin:1.5rem 0 .75rem}
+nav.side{background:var(--ink)}nav.side a,nav.side span{color:#fff}nav.side a{border-radius:8px}nav.side a.on{background:var(--gold);color:var(--ink);font-weight:600}
+@media(min-width:768px){nav.side{width:230px;min-height:100vh;flex:none}#menu{display:none}}
+@media(max-width:767px){nav.side .links{display:none}nav.side.open .links{display:flex}}
+main{max-width:1200px}
+.btn{border-radius:10px;font-weight:600}.btn-success{--bs-btn-bg:var(--ink);--bs-btn-border-color:var(--ink);--bs-btn-hover-bg:#263b73;--bs-btn-hover-border-color:#263b73;--bs-btn-active-bg:#263b73}
+.btn-outline-success{--bs-btn-color:var(--ink);--bs-btn-border-color:var(--ink);--bs-btn-hover-bg:var(--ink);--bs-btn-hover-border-color:var(--ink);--bs-btn-active-bg:var(--ink)}
+.form-control,.form-select{border-radius:10px;border-color:var(--line);min-height:44px}
+.panel,form.row{background:#fff;border:1px solid var(--line);border-radius:14px;padding:1rem}form.row{margin-left:0;margin-right:0;align-items:end}
+.table{border-color:var(--line)}.table th{background:#e8ecf7;color:var(--ink)}.table td,.table th{padding:.75rem;vertical-align:middle}
+.stat{border:0;border-top:4px solid var(--gold);border-radius:12px}.stat b{color:var(--ink);font-size:2rem}
+.login{min-height:100vh;display:grid;place-content:center;width:100%;background:var(--ink);margin:-1rem;padding:1rem;box-sizing:content-box}.login form{width:min(360px,86vw);border:0;border-top:6px solid var(--gold);border-radius:16px}
+#qr{width:min(65vh,100%);border:8px solid var(--ink);border-radius:20px;background:#fff}
+.bar{height:8px;background:var(--line);border-radius:8px;min-width:80px}.bar i{display:block;height:100%;background:var(--ink);border-radius:8px}
+main:has(.login){max-width:none}form[action="/export"]>.col-md{min-width:180px}
+</style>
+{% macro token() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+{% macro schedule(edit=false) %}<h2 class="h5">Class schedule</h2><div class="table-responsive"><table class="table table-bordered bg-white"><thead><tr><th>Day<th>Time<th>Class<th>Subject<th>Teacher<th>Room{% if edit %}<th>Edit{% endif %}</tr></thead><tbody>
+{% for t in timetable %}<tr><td>{{t.day}}<td>{{t.start}}<td>{{t.assignment.division.label}}<td>{{t.assignment.subject.name}}<td>{{t.assignment.faculty.name}}<td>{{t.classroom.name}}{% if edit %}<td><form method="post" action="/timetable">{{token()}}<button class="btn btn-sm btn-outline-danger" name="delete" value="{{t.id}}">Remove</button></form>{% endif %}</tr>
+{% else %}<tr><td colspan="7">No classes scheduled.</tr>{% endfor %}</tbody></table></div>{% endmacro %}
+<div class="d-md-flex">
+{% if current_user.is_authenticated and view!='display' %}<nav class="side p-3">
+<div class="d-flex justify-content-between align-items-center"><span class="fw-bold fs-5">{{current_user.name}}</span><button id="menu" type="button" class="btn btn-sm btn-outline-light" onclick="this.closest('nav').classList.toggle('open')">Menu</button></div>
+<div class="links nav flex-column mt-3"><a class="nav-link {{'on' if request.path=='/'}}" href="/">Dashboard</a>
+{% if current_user.role=='admin' %}{% for k in ['departments','divisions','subjects','classrooms','students','faculty','assignments','hod'] %}<a class="nav-link {{'on' if request.path=='/manage/'+k}}" href="/manage/{{k}}">{{'HOD' if k=='hod' else k|capitalize}}</a>{% endfor %}{% endif %}
+<form method="post" action="/logout">{{token()}}<button class="btn btn-outline-light btn-sm mt-3">Sign out</button></form></div></nav>{% endif %}
+<main class="flex-grow-1 p-3 mx-auto" style="min-width:0">
+{% for c,m in get_flashed_messages(with_categories=true) %}<div class="alert alert-{{c}}">{{m}}</div>{% endfor %}
+{% if view=='login' %}
+<div class="login"><form method="post" class="card p-4">{{token()}}<h1 class="h4">College attendance</h1>
+<input class="form-control mb-2" name="username" placeholder="USN or username" required><input class="form-control mb-2" type="password" name="password" placeholder="Password" required><button class="btn btn-success">Sign in</button></form></div>
+
+{% elif view=='confirm' %}
+<form method="post" class="card p-4 text-center">{{token()}}<h1 class="h4">{{s.assignment.subject.name}}</h1><p>{{s.assignment.division.label}}, {{s.classroom.name}}<br>{{current_user.name}} ({{current_user.username}})</p><button class="btn btn-success btn-lg">Mark me present</button></form>
+
+{% elif view=='board' %}
+<h1 class="h4">{{s.assignment.label}}, {{s.classroom.name}}</h1><h2 id="count">Loading</h2><a class="btn btn-success" href="/sessions/{{s.id}}/display" target="_blank">Open classroom QR display</a>
+<form method="post" action="/sessions/{{s.id}}/close">{{token()}}<button class="btn btn-danger my-2">Close session</button> <a class="btn btn-outline-success" href="/export?session={{s.id}}">Download Excel</a></form>
+<table class="table bg-white"><tbody id="list"></tbody></table>
+<script>async function tick(){try{const r=await fetch('/api/sessions/{{s.id}}');if(!r.ok)throw 0;const d=await r.json();
+count.textContent=`${d.count} of ${d.total} present (${d.total?Math.round(100*d.count/d.total):0}%)`+(d.active?'':', session closed');
+const q=document.getElementById('qr'),list=document.getElementById('list');if(q){q.hidden=!d.qr;if(d.qr)q.src=d.qr}if(list)list.replaceChildren(...d.students.map(s=>{const t=document.createElement('tr');for(const v of[s.usn,s.name,s.present?'Present':'Absent'])t.insertCell().textContent=v;return t}))}catch{count.textContent='Connection lost, retrying'}setTimeout(tick,1000)}tick()</script>
+
+{% elif view=='display' %}
+<div class="text-center"><h1>{{s.assignment.subject.name}}, {{s.assignment.division.label}}, {{s.classroom.name}}</h1>
+<img id="qr" alt="Attendance QR code" hidden><h2 id="left" aria-live="off"></h2><h2 id="count">Loading</h2>
+<button class="btn btn-success" onclick="document.documentElement.requestFullscreen()">Full screen</button></div>
+<script>async function tick(){let wait=1000;try{const r=await fetch('/api/sessions/{{s.id}}',{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json();
+count.textContent=d.active?`${d.count} of ${d.total} present`:'Session closed';qr.hidden=!d.qr;if(d.qr)qr.src=d.qr;
+left.textContent=d.active?`New code in ${Math.ceil(d.left)}s`:'';wait=Math.min(1000,d.left*1000+50)}catch{qr.hidden=true;left.textContent='';count.textContent='Connection lost, retrying'}setTimeout(tick,wait)}tick()</script>
+
+{% elif view=='manage' %}
+<h1 class="h4">{{kind|capitalize}}</h1>
+<form method="post" class="row g-2 mb-3">{{token()}}{% for f in fields %}<div class="col-md">{% if f in options %}<select class="form-select" name="{{f}}" required><option value="">{{f[:-3]|capitalize}}</option>{% for o in options[f] %}<option value="{{o.id}}">{{o.label}}</option>{% endfor %}</select>{% else %}<input class="form-control" name="{{f}}" placeholder="{{'USN' if kind=='students' and f=='username' else f|capitalize}}" type="{{'password' if f=='password' else 'time' if f=='start' else 'text'}}" required>{% endif %}</div>{% endfor %}<div class="col-auto"><button class="btn btn-success">Add</button></div></form>
+{% if kind=='students' %}<form method="post" action="/import" enctype="multipart/form-data" class="input-group mb-3">{{token()}}<input class="form-control" type="file" name="file" accept=".csv,.xlsx" required><button class="btn btn-outline-success">Import CSV/Excel</button></form>{% endif %}
+<input class="form-control mb-2 search" placeholder="Search">
+<table class="table bg-white"><tbody>{% for r in rows %}<tr><td>{{r.id}}</td><td>{{r.label}}{% if kind=='students' %}, {{r.division.label}}{% endif %}</td><td class="text-end"><form method="post">{{token()}}<button class="btn btn-sm btn-outline-danger" name="delete" value="{{r.id}}">Delete</button></form></td></tr>{% else %}<tr><td>Nothing here yet. Add one above.</td></tr>{% endfor %}</tbody></table>
+
+{% elif current_user.role=='student' %}
+<h1 class="h4">{{current_user.username}}, {{current_user.division.label}}</h1>
+<button id="cam" class="btn btn-success mb-2">Scan QR code</button><div id="reader" style="max-width:400px"></div>
+<table class="table bg-white"><tr><th>Subject<th>Attended<th>Total<th>%</tr>{% for r in stats %}<tr><td>{{r[0]}}<td>{{r[1]}}<td>{{r[2]}}<td>{{r[3]}}<div class="bar"><i style="width:{{r[3]}}%"></i></div></tr>{% endfor %}</table>
+{{ schedule() }}
+<h2 class="h5">History</h2><table class="table bg-white">{% for s in history %}<tr><td>{{s.created_at|local}}<td>{{s.assignment.subject.name}}<td>Present</tr>{% else %}<tr><td>No classes attended yet.</tr>{% endfor %}</table>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>cam.onclick=()=>new Html5QrcodeScanner('reader',{fps:10,qrbox:250}).render(t=>{const u=new URL(t,location);if(u.pathname.endsWith('/scan'))location.href='/scan'+u.search})</script>
+
+{% elif current_user.role=='hod' %}
+<h1 class="h4">Department schedule</h1>
+{{ schedule() }}
+{% else %}
+{% if counts %}<div class="row g-2 mb-3">{% for k,v in counts.items() %}<div class="col-6 col-lg-2"><div class="card stat p-3">{{k}}<b>{{v}}</b></div></div>{% endfor %}</div>
+<table class="table bg-white">{% for k,v in by.items() %}<tr><td>{{k[0]}}: {{k[1]}}<td>{{(100*v[0]/v[1])|round(1)}}%</tr>{% endfor %}</table>{% endif %}
+{% if current_user.role=='faculty' %}<h1 class="h4">Take attendance</h1><form method="post" action="/sessions" class="row g-2 mb-3">{{token()}}<div class="col-md"><select class="form-select" name="assignment">{% for a in assignments %}<option value="{{a.id}}">{{a.label}}</option>{% endfor %}</select></div><div class="col-md"><select class="form-select" name="classroom">{% for r in rooms %}<option value="{{r.id}}">{{r.name}}</option>{% endfor %}</select></div><div class="col-auto"><button class="btn btn-success">Start attendance</button></div></form>{% endif %}
+<h2 class="h5">Attendance reports</h2>
+<form action="/export" class="row g-2 mb-3">
+<div class="col-md"><select class="form-select" name="division"><option value="">All divisions</option>{% for d in assignments|map(attribute='division')|unique %}<option value="{{d.id}}">{{d.label}}</option>{% endfor %}</select></div>
+<div class="col-md"><select class="form-select" name="subject"><option value="">All subjects</option>{% for x in assignments|map(attribute='subject')|unique %}<option value="{{x.id}}">{{x.name}}</option>{% endfor %}</select></div>
+<div class="col-md"><input class="form-control" name="usn" placeholder="USN"></div><div class="col-md"><label class="w-100 small">From<input class="form-control" type="date" name="from"></label></div><div class="col-md"><label class="w-100 small">To<input class="form-control" type="date" name="to"></label></div>
+<div class="col-md"><select class="form-select" name="status"><option value="">Present and absent</option><option>Present</option><option>Absent</option></select></div><div class="col-auto"><button class="btn btn-outline-success">Download Excel</button></div></form>
+{% if current_user.role=='faculty' %}<form method="post" action="/timetable" class="row g-2 mb-2">{{token()}}
+<div class="col-md"><select class="form-select" name="assignment" aria-label="Class" required><option value="">Choose class</option>{% for a in assignments %}<option value="{{a.id}}">{{a.division.label}}, {{a.subject.name}}</option>{% endfor %}</select></div>
+<div class="col-md"><select class="form-select" name="classroom" aria-label="Classroom">{% for r in rooms %}<option value="{{r.id}}">{{r.name}}</option>{% endfor %}</select></div>
+<div class="col-md"><select class="form-select" name="day" aria-label="Day">{% for d in DAYS %}<option>{{d}}</option>{% endfor %}</select></div>
+<div class="col-md"><input class="form-control" type="time" name="start" aria-label="Start time" required></div><div class="col-auto"><button class="btn btn-success">Add to timetable</button></div></form>{% endif %}
+{{ schedule(current_user.role=='faculty') }}
+<input class="form-control mb-2 search" placeholder="Search sessions">
+<table class="table bg-white"><tbody>{% for s in lectures %}<tr><td>{{s.created_at|local}}<td>{{s.assignment.label}}<td>{{'Open' if s.active else 'Closed'}}<td><a href="/sessions/{{s.id}}">View</a>{% if s.active %} <a class="btn btn-success btn-sm ms-2" href="/sessions/{{s.id}}/display" target="_blank">Show QR on screen</a>{% endif %}</tr>{% else %}<tr><td>No sessions yet.</tr>{% endfor %}</tbody></table>
+{% endif %}</main></div>
+<script>document.querySelectorAll('.search').forEach(i=>i.oninput=()=>i.nextElementSibling.querySelectorAll('tr').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(i.value.toLowerCase())))</script>

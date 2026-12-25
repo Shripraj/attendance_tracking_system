@@ -1,0 +1,15 @@
+Flask
+Flask-SQLAlchemy
+Flask-Migrate
+Flask-Login
+Flask-WTF
+Flask-Limiter
+PyMySQL
+cryptography
+qrcode[pil]
+pandas>=2.1
+openpyxl
+python-dotenv
+gunicorn
+redis
+pytest
